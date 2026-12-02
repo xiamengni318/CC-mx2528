@@ -1,4 +1,3 @@
-// Your online sound model URL.
 let modelURL = "https://teachablemachine.withgoogle.com/models/PC2J0cvN2/";
 // Store the sound classifier.
 let classifier;
@@ -6,7 +5,7 @@ let classifier;
 let predictedLabel = "LISTENING...";
 // Store the confidence score.
 let confidence = 0;
-// Use the exact labels from your sound model.
+// Use the exact labels from sound model.
 let CHEER_LABEL = "Cheering";
 let CLAP_LABEL = "Applause";
 
