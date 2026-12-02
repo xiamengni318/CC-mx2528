@@ -76,10 +76,6 @@ let SHAKE_INTENSITY = 12;
 async function setup() {
   // Create a full-screen 3D canvas.
   createCanvas(windowWidth, windowHeight, WEBGL);
-  // Use a simple font.
-  textFont("sans-serif");
-  // Center the text.
-  textAlign(CENTER, CENTER);
   try {
     // Load the Teachable Machine sound model.
     classifier = await ml5.soundClassifier(modelURL);
@@ -136,10 +132,6 @@ function draw() {
   // Update and draw flowers.
   updateAndDrawFlowers();
   // Return to the center coordinate system.
-  pop();
-  // Draw the status text in the center.
-  drawStatus();
-  // Finish moving the visual scene.
   pop();
 }
 
@@ -339,36 +331,17 @@ function updateAndDrawFlowers() {
         petalY,
         flower.size * 0.55
       );
-
     }
-
     // Draw the yellow flower center.
     fill("#FFD43B");
     circle(0, 0, flower.size * 0.35);
-
     // Finish drawing the flower.
     pop();
-
     // Remove flowers below the screen.
     if (flower.y > height + 30) {
       flowers.splice(i, 1);
     }
   }
-}
-
-function drawStatus() {
-  // Remove the text outline.
-  noStroke();
-  // Set the neon green color.
-  fill(STATUS_COLOR);
-  // Set the text size.
-  textSize(STATUS_SIZE);
-  // Center the text.
-  textAlign(CENTER, CENTER);
-  // Use uppercase letters.
-  let displayText = predictedLabel.toUpperCase();
-  // Draw the text in the center.
-  text(displayText, 0, STATUS_Y);
 }
 
 function windowResized() {
