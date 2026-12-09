@@ -1,1148 +1,340 @@
-let modelURL = "https://teachablemachine.withgoogle.com/models/PC2J0cvN2/";
-// Store the sound classifier.
-let classifier;
-// Store the current sound label.
-let predictedLabel = "LISTENING...";
-// Store the confidence score.
-let confidence = 0;
-// Use the exact labels from sound model.
-let CHEER_LABEL = "Cheering";
-let CLAP_LABEL = "Applause";
-
-// Minimum confidence needed to trigger an effect.
-let CONFIDENCE_THRESHOLD = 0.75;
-// Wait time before another cheer event.
-let CHEER_COOLDOWN = 2000;
-// Wait time before another clap event.
-let CLAP_COOLDOWN = 2500;
-// Store the last trigger time.
-let lastCheerTime = -10000;
-let lastClapTime = -10000;
-
-// Size of the cube.
-let CUBE_SIZE = 150;
-// Rotation speed on the X axis.
-let CUBE_ROTATION_X = 0.008;
-// Rotation speed on the Y axis.
-let CUBE_ROTATION_Y = 0.012;
-// Transparency of the white cube.
-let CUBE_TRANSPARENCY = 35;
-// Thickness of the white outline.
-let CUBE_STROKE_WEIGHT = 2;
-
-// Color of the status text.
-let STATUS_COLOR = "#39FF14";
-// Size of the status text.
-let STATUS_SIZE = 24;
-// Distance of the text from the center.
-let STATUS_Y = 0;
-
-// Store all confetti pieces.
-let confetti = [];
-// Store all flowers.
-let flowers = [];
-// Number of confetti pieces in one event.
-let CONFETTI_AMOUNT = 220;
-// Number of flowers in one event.
-let FLOWER_AMOUNT = 50;
-
-// Colors of the confetti.
-let CONFETTI_COLORS = [
-  "#FF3B8D",
-  "#FFD43B",
-  "#38D9FF",
-  "#A78BFA",
-  "#7CFF6B",
-  "#FF884D",
-  "#FFFFFF"
-];
-
-// Colors of the flowers.
-let FLOWER_COLORS = [
-  "#FF8FB1",
-  "#FFD6E0",
-  "#D9A7FF",
-  "#FFF0A6",
-  "#FFFFFF"
-];
-
-// Store the time when cheering is detected.
-let shakeStartTime = -10000;
-// How long the screen shakes.
-let SHAKE_DURATION = 800;
-// How strong the screen shakes.
-let SHAKE_INTENSITY = 12;
-
-async function setup() {
-  // Create a full-screen 3D canvas.
-  createCanvas(windowWidth, windowHeight, WEBGL);
-  try {
-    // Load the Teachable Machine sound model.
-    classifier = await ml5.soundClassifier(modelURL);
-    // Print a message when the model is ready.
-    console.log("Sound model loaded!");
-    // Start listening to the microphone.
-    classifier.classifyStart(gotResult);
-    // Show the listening message.
-    predictedLabel = "LISTENING...";
-  } catch (error) {
-    // Print the error in the console.
-    console.error("Model loading error:", error);
-    // Show an error message.
-    predictedLabel = "MODEL ERROR";
-  }
-}
-
-
-function draw() {
-  // Keep the background completely black.
-  background(0);
-  // Calculate the screen shake.
-  let elapsedShake = millis() - shakeStartTime;
-  // Set the shake strength.
-  let shakeAmount = 0;
-  // Shake only during the cheer animation.
-  if (elapsedShake < SHAKE_DURATION) {
-    // Make the shaking slowly disappear.
-    shakeAmount = map(
-      elapsedShake,
-      0,
-      SHAKE_DURATION,
-      SHAKE_INTENSITY,
-      0
-    );
-  }
-
-  // Create a random horizontal shake.
-  let shakeX = random(-shakeAmount, shakeAmount);
-  // Create a random vertical shake.
-  let shakeY = random(-shakeAmount, shakeAmount);
-  // Start moving the whole visual scene.
-  push();
-  // Move the scene to create the shake effect.
-  translate(shakeX, shakeY, 0);
-  // Draw the 3D cube.
-  drawCube();
-  // Change to a top-left coordinate system for 2D effects.
-  push();
-  // Move the origin from the center to the top-left corner.
-  translate(-width / 2, -height / 2);
-  // Update and draw confetti.
-  updateAndDrawConfetti();
-  // Update and draw flowers.
-  updateAndDrawFlowers();
-  // Return to the center coordinate system.
-  pop();
-}
-
-function gotResult(results) {
-  // Stop if there are no results.
-  if (!results || results.length === 0) {
-    return;
-  }
-  // Get the most confident sound label.
-  predictedLabel = results[0].label;
-  // Get the confidence score.
-  confidence = results[0].confidence;
-  // Convert the label to lowercase.
-  let detectedLabel = predictedLabel.trim().toLowerCase();
-  // Get the current time.
-  let currentTime = millis();
-
-  // Check if cheering is detected.
-  if (
-    detectedLabel === CHEER_LABEL.toLowerCase() &&
-    confidence >= CONFIDENCE_THRESHOLD &&
-    currentTime - lastCheerTime > CHEER_COOLDOWN
-  ) {
-    // Start the screen shake.
-    shakeStartTime = currentTime;
-    // Save the trigger time.
-    lastCheerTime = currentTime;
-    // Print a message.
-    console.log("CHEERING DETECTED!");
-  }
-
-  // Check if clapping is detected.
-  if (
-    detectedLabel === CLAP_LABEL.toLowerCase() &&
-    confidence >= CONFIDENCE_THRESHOLD &&
-    currentTime - lastClapTime > CLAP_COOLDOWN
-  ) {
-    // Create falling confetti.
-    createConfetti();
-    // Create falling flowers.
-    createFlowers();
-    // Save the trigger time.
-    lastClapTime = currentTime;
-    // Print a message.
-    console.log("CLAPPING DETECTED!");
-  }
-}
-
-function drawCube() {
-  // Start drawing the cube.
-  push();
-  // Set the white outline color.
-  stroke(255, 255, 255, 230);
-  // Set the outline thickness.
-  strokeWeight(CUBE_STROKE_WEIGHT);
-  // Set the transparent white fill.
-  fill(255, 255, 255, CUBE_TRANSPARENCY);
-  // Rotate around the X axis.
-  rotateX(frameCount * CUBE_ROTATION_X);
-  // Rotate around the Y axis.
-  rotateY(frameCount * CUBE_ROTATION_Y);
-  // Draw the 3D cube.
-  box(CUBE_SIZE);
-  // Finish drawing the cube.
-  pop();
-}
-
-function createConfetti() {
-  // Create many confetti pieces.
-  for (let i = 0; i < CONFETTI_AMOUNT; i++) {
-    // Add one piece to the array.
-    confetti.push({
-      // Random horizontal position.
-      x: random(width),
-      // Start above the screen.
-      y: random(-height, -20),
-      // Random width.
-      w: random(6, 14),
-      // Random height.
-      h: random(10, 24),
-      // Falling speed.
-      speed: random(2, 6),
-      // Horizontal movement.
-      drift: random(-1.5, 1.5),
-      // Starting rotation.
-      rotation: random(TWO_PI),
-      // Rotation speed.
-      rotationSpeed: random(-0.12, 0.12),
-      // Random color.
-      color: random(CONFETTI_COLORS),
-      // Choose a rectangle or circle.
-      shape: random() > 0.25
-    });
-  }
-}
-
-// Draw and update all confetti.
-function updateAndDrawConfetti() {
-  // Go through every confetti piece.
-  for (let i = confetti.length - 1; i >= 0; i--) {
-    // Get the current piece.
-    let piece = confetti[i];
-    // Move the piece down.
-    piece.y += piece.speed;
-    // Move the piece sideways.
-    piece.x += piece.drift + sin(frameCount * 0.04 + i) * 0.8;
-    // Rotate the piece.
-    piece.rotation += piece.rotationSpeed;
-    // Start drawing the piece.
-    push();
-    // Move to its position.
-    translate(piece.x, piece.y);
-    // Apply rotation.
-    rotate(piece.rotation);
-    // Set its color.
-    fill(piece.color);
-    // Remove the outline.
-    noStroke();
-    // Draw a rectangle or circle.
-    if (piece.shape) {
-      // Draw a rectangle.
-      rectMode(CENTER);
-      rect(0, 0, piece.w, piece.h);
-    } else {
-      // Draw a circle.
-      circle(0, 0, piece.w);
-    }
-    // Finish drawing the piece.
-    pop();
-    // Remove pieces below the screen.
-    if (piece.y > height + 30) {
-      confetti.splice(i, 1);
-    }
-  }
-}
-
-function createFlowers() {
-  // Create many flowers.
-  for (let i = 0; i < FLOWER_AMOUNT; i++) {
-    // Add one flower to the array.
-    flowers.push({
-      // Random horizontal position.
-      x: random(width),
-      // Start above the screen.
-      y: random(-height, -20),
-      // Flower size.
-      size: random(10, 22),
-      // Falling speed.
-      speed: random(1.2, 3),
-      // Horizontal movement.
-      drift: random(-1, 1),
-      // Starting rotation.
-      rotation: random(TWO_PI),
-      // Rotation speed.
-      rotationSpeed: random(-0.04, 0.04),
-      // Random flower color.
-      color: random(FLOWER_COLORS)
-    });
-  }
-}
-
-
-// Draw and update all flowers.
-function updateAndDrawFlowers() {
-  // Go through every flower.
-  for (let i = flowers.length - 1; i >= 0; i--) {
-    // Get the current flower.
-    let flower = flowers[i];
-    // Move the flower down.
-    flower.y += flower.speed;
-    // Move the flower sideways.
-    flower.x += flower.drift;
-    // Rotate the flower.
-    flower.rotation += flower.rotationSpeed;
-    // Start drawing the flower.
-    push();
-    // Move to its position.
-    translate(flower.x, flower.y);
-    // Apply rotation.
-    rotate(flower.rotation);
-    // Remove the outline.
-    noStroke();
-    // Set the petal color.
-    fill(flower.color);
-
-    // Draw five petals.
-    for (let j = 0; j < 5; j++) {
-      // Calculate the angle of each petal.
-      let angle = TWO_PI / 5 * j;
-      // Calculate the horizontal position.
-      let petalX = cos(angle) * flower.size * 0.35;
-      // Calculate the vertical position.
-      let petalY = sin(angle) * flower.size * 0.35;
-      // Draw one petal.
-      ellipse(
-        petalX,
-        petalY,
-        flower.size * 0.55
-      );
-    }
-    // Draw the yellow flower center.
-    fill("#FFD43B");
-    circle(0, 0, flower.size * 0.35);
-    // Finish drawing the flower.
-    pop();
-    // Remove flowers below the screen.
-    if (flower.y > height + 30) {
-      flowers.splice(i, 1);
-    }
-  }
-}
-
-function windowResized() {
-
-  // Update the canvas size.
-  resizeCanvas(windowWidth, windowHeight);
-
-}
-
-// ----------
-
-// ======================================================
-// 3D AUDIO-REACTIVE VJ
-// p5.js 2.3.4 + p5.sound 0.4.2
-// ======================================================
-
-
-// ------------------------------------------------------
-// AUDIO VARIABLES
-// ------------------------------------------------------
-
-// Store the music file.
-let song;
-
-// Store the frequency analyzer.
-let fft;
-
-// Store the volume analyzer.
-let amp;
-
-// Store the current bass energy.
-let bassLevel = 0;
-
-// Store the current treble energy.
-let trebleLevel = 0;
-
-// Store the current overall volume.
-let volumeLevel = 0;
-
-
-// ------------------------------------------------------
-// PARTICLE VARIABLES
-// ------------------------------------------------------
-
-// Store all particles in an array.
-let particles = [];
-
-// Set the number of particles.
-const PARTICLE_COUNT = 80;
-
-
-// ------------------------------------------------------
-// VISUAL VARIABLES
-// ------------------------------------------------------
-
-// Store the current cube size.
-let cubeSize = 90;
-
-// Store the current background brightness.
-let backgroundLevel = 0;
-
-
-// ------------------------------------------------------
-// TEMPO VARIABLES
-// ------------------------------------------------------
-
-// Store the previous bass value.
-let previousBass = 0;
-
-// Store the time of the previous detected beat.
-let lastBeatTime = 0;
-
-// Store the estimated music speed in BPM.
-let estimatedBPM = 90;
-
-// Store how confident the tempo estimate is.
-let tempoConfidence = 0;
-
-
-// ------------------------------------------------------
-// BUTTON VARIABLES
-// ------------------------------------------------------
-
-let playButton;
-let pauseButton;
-let stopButton;
-let audioStatus;
-
-
-// ------------------------------------------------------
-// PARAMETERS TO ADJUST
-// ------------------------------------------------------
-
-// Choose the bass frequency range in Hz.
-const BASS_LOW_HZ = 35;
-const BASS_HIGH_HZ = 180;
-
-// Choose the treble frequency range in Hz.
-const TREBLE_LOW_HZ = 2500;
-const TREBLE_HIGH_HZ = 10000;
-
-// Set the sound level that makes the cube reach maximum size.
-// Lower value = more sensitive.
-const VOLUME_FULL_SCALE = 0.18;
-
-// Set the smallest cube size.
-const CUBE_MIN_SIZE = 65;
-
-// Set the largest cube size.
-const CUBE_MAX_SIZE = 175;
-
-// Set the minimum bass energy for detecting a beat.
-const BEAT_MIN_LEVEL = 0.12;
-
-// Set how much bass must suddenly increase to detect a beat.
-const BEAT_RISE_THRESHOLD = 0.045;
-
-// Set the minimum time between two detected beats, in milliseconds.
-const BEAT_COOLDOWN = 260;
-
-// Set the slow tempo reference in BPM.
-const SLOW_BPM = 72;
-
-// Set the fast tempo reference in BPM.
-const FAST_BPM = 145;
-
-// Set how smoothly the background changes.
-// Smaller value = slower color transition.
-const BACKGROUND_SMOOTHING = 0.025;
-
-
-// ------------------------------------------------------
-// SETUP
-// ------------------------------------------------------
-
-async function setup() {
-
-  // Create a 3D canvas.
-  createCanvas(640, 480, WEBGL);
-
-  // Keep the pixel density low for better performance.
-  pixelDensity(1);
-
-  // Limit the frame rate to 30 FPS.
+// FINAL V1 — THREE-SCREEN AUDIO-REACTIVE VJ
+// p5.js 2.3.4 + p5.mapper v3 + p5.sound 0.4.2
+
+// 01 — MAIN PARAMETERS
+const W = 1200, H = 800; // Fixed canvas: keeps saved maps consistent.
+const SW = 340, SH = 220; // Side artwork size before mapping.
+const CW = 440, CH = 260; // Center artwork size before mapping.
+const SONG_FILE = 'song.mp3'; // Change this to your music filename.
+const LOAD_SAVED_MAP = false; // Set true after putting map.json beside this file.
+const BASS_LOW = 35, BASS_HIGH = 180; // Hz: kick and deep bass.
+const MID_LOW = 180, MID_HIGH = 2500; // Hz: vocals and instruments.
+const HIGH_LOW = 2500, HIGH_HIGH = 10000; // Hz: cymbals and bright sounds.
+const TUNNEL_RINGS = 24; // More rings = denser tunnel.
+const TUNNEL_SPOKES = 40; // More spokes = denser radial grid.
+const TUNNEL_SPEED = 0.09; // Base forward speed, even without music.
+const BASS_SPEED = 0.32; // Extra tunnel speed at full bass.
+const STRIPE_GAP = 7; // Smaller gap = more vertical stripes.
+const STRIPE_WAVE = 6; // Maximum sideways wave displacement in pixels.
+const SKULL_COLS = 25, SKULL_ROWS = 23; // Binary grid resolution.
+const SKULL_MIN_ALPHA = 30; // Visibility without treble (0–255).
+const SKULL_MAX_ALPHA = 255; // Visibility at maximum treble.
+const SMOOTHING = 0.12; // Smaller = softer audio changes (0–1).
+
+// 02 — VARIABLES
+let pMapper, quadL, quadC, quadR;
+let song, fft, amp, referencePhoto, nyuMask;
+let bassLevel = 0, midLevel = 0, trebleLevel = 0, volumeLevel = 0;
+let tunnelPhase = 0, stripePhase = 0;
+let photoMode = false, blackout = false, ready = false;
+let panel, statusText, meterText, manual, bassSlider, midSlider, highSlider;
+let layoutBeforePhoto, layoutBeforeBlack; // Keep separate calibration presets.
+
+// 03 — SETUP
+function setup() {
+  pixelDensity(1); // Reduce GPU work.
+  createCanvas(W, H, WEBGL).id('vjCanvas'); // WEBGL for mapping, 2D for artwork.
   frameRate(30);
-
-  // Create the particle cloud.
-  createParticles();
-
-  // Create the music controls.
-  createMusicButtons();
-
-  // Load the music file.
-  song = await loadSound("song.mp3");
-
-  // Create an FFT analyzer with 512 frequency bands.
-  fft = new p5.FFT(512);
-
-  // Connect the music to the FFT analyzer.
-  song.connect(fft);
-
-  // Create an amplitude analyzer.
-  amp = new p5.Amplitude(0.8);
-
-  // Connect the music to the volume analyzer.
-  song.connect(amp);
-
-  // Show that the music is ready.
-  audioStatus.html("Song loaded. Press PLAY.");
-
+  pMapper = createProjectionMapper(this);
+  quadL = pMapper.createQuadMap(SW, SH, 12, 8);
+  quadC = pMapper.createQuadMap(CW, CH, 12, 8);
+  quadR = pMapper.createQuadMap(SW, SH, 12, 8);
+  pMapper.moveAll(); // Drag surfaces or their four corners.
+  setLayout(false);
+  if (LOAD_SAVED_MAP) pMapper.load('map.json');
+  createNYUMask();
+  createControls();
+  loadAssets(); // Do not block the visuals while loading audio.
 }
 
-
-// ------------------------------------------------------
-// MUSIC BUTTONS
-// ------------------------------------------------------
-
-function createMusicButtons() {
-
-  // Create the Play button.
-  playButton = createButton("PLAY");
-
-  // Place the button below the canvas.
-  playButton.position(10, 500);
-
-  // Play the music when clicked.
-  playButton.mousePressed(() => {
-    if (song && !song.isPlaying()) {
-      song.play();
-    }
-  });
-
-
-  // Create the Pause button.
-  pauseButton = createButton("PAUSE");
-
-  // Place the button.
-  pauseButton.position(70, 500);
-
-  // Pause the music when clicked.
-  pauseButton.mousePressed(() => {
-    if (song && song.isPlaying()) {
-      song.pause();
-    }
-  });
-
-
-  // Create the Stop button.
-  stopButton = createButton("STOP");
-
-  // Place the button.
-  stopButton.position(140, 500);
-
-  // Stop the music when clicked.
-  stopButton.mousePressed(() => {
-    if (song) {
-      song.stop();
-    }
-  });
-
-
-  // Create a text label for the music status.
-  audioStatus = createP("Loading song.mp3...");
-
-  // Place the status text below the canvas.
-  audioStatus.position(10, 520);
-
+async function loadAssets() {
+  try { referencePhoto = await loadImage('reference.webp'); }
+  catch (error) { console.warn('Optional reference photo missing.', error); }
+  try {
+    song = await loadSound(SONG_FILE);
+    fft = new p5.FFT(512); // p5.sound v2: 512 frequency bins.
+    amp = new p5.Amplitude(0.8); // Overall loudness meter.
+    song.connect(fft);
+    song.connect(amp);
+    ready = true;
+    statusText.html('Music ready. Press PLAY.');
+  } catch (error) {
+    statusText.html('Add song.mp3, or use MANUAL TEST.');
+    console.warn(error);
+  }
 }
 
-
-// ------------------------------------------------------
-// MAIN DRAW LOOP
-// ------------------------------------------------------
-
+// 04 — DRAW LOOP
 function draw() {
-
-  // Update the music information.
   updateAudio();
-
-  // Draw the background according to the music tempo.
-  drawAudioBackground();
-
-  // Add soft ambient light.
-  ambientLight(35);
-
-  // Add a green light near the center.
-  pointLight(100, 255, 150, 0, -100, 200);
-
-  // Draw the irregular wave rings.
-  drawWaveRings();
-
-  // Draw the central particle cloud.
-  drawParticles();
-
-  // Draw the rotating transparent cube.
-  drawVolumeCube();
-
-  // Display the current audio values.
-  drawDebugInfo();
-
+  let dt = min(deltaTime / 1000, 0.05); // Seconds, capped after a slow frame.
+  tunnelPhase = (tunnelPhase + dt * (TUNNEL_SPEED + bassLevel * BASS_SPEED)) % 1;
+  stripePhase = (stripePhase + dt * (0.65 + midLevel * 1.1)) % TWO_PI;
+  background(0); // Always black outside the mapped surfaces.
+  if (!blackout) {
+    if (photoMode && referencePhoto) drawPhoto();
+    quadL.displaySketch(drawLeft, 0, 0, SW, SH);
+    quadC.displaySketch(drawCenter, 0, 0, CW, CH);
+    quadR.displaySketch(drawRight, 0, 0, SW, SH);
+  }
+  if (frameCount % 6 === 0) {
+    meterText.html(`BASS ${bassLevel.toFixed(2)} | MID ${midLevel.toFixed(2)} | HIGH ${trebleLevel.toFixed(2)} | VOL ${volumeLevel.toFixed(2)}`);
+  }
 }
 
-// ------------------------------------------------------
-// UPDATE AUDIO VALUES
-// ------------------------------------------------------
+// 05 — MAPPING PRESETS
+function setQuad(quad, corners) {
+  // Corners are [x,y] from top-left of the main canvas, clockwise.
+  let data = quad.toJSON(); // Keep the library's original mesh indices.
+  let ids = [quad.TL, quad.TR, quad.BR, quad.BL];
+  data.x = corners[0][0] - W / 2; // Convert to WEBGL coordinates.
+  data.y = corners[0][1] - H / 2;
+  for (let point of data.points) {
+    let i = ids.indexOf(point.i);
+    if (i < 0) continue;
+    point.x = corners[i][0] - corners[0][0];
+    point.y = corners[i][1] - corners[0][1];
+  }
+  quad.load(data); // Apply the four new corners and update the mesh.
+}
 
+function setLayout(photo) {
+  if (photo) {
+    // Approximate screen corners from your CONTENT photo (1200 x 800).
+    setQuad(quadL, [[246,385],[373,385],[373,472],[246,473]]);
+    setQuad(quadC, [[515,376],[683,376],[683,461],[515,461]]);
+    setQuad(quadR, [[825,381],[958,381],[958,470],[825,470]]);
+  } else {
+    // Large black-background preview; freely draggable in calibration mode.
+    setQuad(quadL, [[28,290],[350,290],[350,510],[28,510]]);
+    setQuad(quadC, [[380,270],[820,270],[820,530],[380,530]]);
+    setQuad(quadR, [[850,290],[1172,290],[1172,510],[850,510]]);
+  }
+}
+
+function togglePhoto() {
+  // Save each layout separately so switching does not erase your calibration.
+  let quads = [quadL, quadC, quadR];
+  if (!photoMode) layoutBeforePhoto = quads.map(q => q.toJSON());
+  else layoutBeforeBlack = quads.map(q => q.toJSON());
+  photoMode = !photoMode;
+  let saved = photoMode ? layoutBeforeBlack : layoutBeforePhoto;
+  if (saved) quads.forEach((q,i) => q.load(saved[i]));
+  else setLayout(photoMode);
+}
+
+function drawPhoto() {
+  push();
+  translate(0, 0, -1); // Put the photo behind the projection textures.
+  imageMode(CORNER);
+  tint(255, 205); // Photo brightness; 255 = original.
+  image(referencePhoto, -W/2, -H/2, W, H);
+  pop();
+}
+
+// 06 — AUDIO ANALYSIS (same FFT method as your previous VJ)
 function updateAudio() {
-
-  // Check whether the music is ready and playing.
-  if (!song || !song.isPlaying()) {
-
-    // Slowly reduce the bass value.
-    bassLevel = lerp(bassLevel, 0, 0.05);
-
-    // Slowly reduce the treble value.
-    trebleLevel = lerp(trebleLevel, 0, 0.05);
-
-    // Slowly reduce the volume value.
-    volumeLevel = lerp(volumeLevel, 0, 0.05);
-
-    // Slowly return the background to black.
-    backgroundLevel = lerp(backgroundLevel, 0, 0.025);
-
-    // Slowly reduce tempo confidence.
-    tempoConfidence = lerp(tempoConfidence, 0, 0.02);
-
-    return;
+  let b = 0, m = 0, h = 0, v = 0;
+  if (manual.checked()) {
+    b = Number(bassSlider.value()) / 100;
+    m = Number(midSlider.value()) / 100;
+    h = Number(highSlider.value()) / 100;
+    v = (b + m + h) / 3;
+  } else if (ready && song.isPlaying()) {
+    let spectrum = fft.analyze();
+    b = getBandEnergy(spectrum, BASS_LOW, BASS_HIGH);
+    m = getBandEnergy(spectrum, MID_LOW, MID_HIGH);
+    h = getBandEnergy(spectrum, HIGH_LOW, HIGH_HIGH);
+    v = constrain(amp.getLevel() / 0.18, 0, 1); // Lower 0.18 = more sensitive.
   }
-
-  // Read the current frequency spectrum.
-  let spectrum = fft.analyze();
-
-  // Measure the current bass energy.
-  let bassRaw = getBandEnergy(
-    spectrum,
-    BASS_LOW_HZ,
-    BASS_HIGH_HZ
-  );
-
-  // Measure the current treble energy.
-  let trebleRaw = getBandEnergy(
-    spectrum,
-    TREBLE_LOW_HZ,
-    TREBLE_HIGH_HZ
-  );
-
-  // Smooth the bass movement.
-  bassLevel = lerp(bassLevel, bassRaw, 0.22);
-
-  // Smooth the treble movement.
-  trebleLevel = lerp(trebleLevel, trebleRaw, 0.20);
-
-  // Read the current overall volume.
-  let rawVolume = amp.getLevel();
-
-  // Convert the volume into a value from 0 to 1.
-  let volumeTarget = constrain(
-    map(rawVolume, 0, VOLUME_FULL_SCALE, 0, 1),
-    0,
-    1
-  );
-
-  // Smooth the volume movement.
-  volumeLevel = lerp(volumeLevel, volumeTarget, 0.18);
-
-  // Detect the rhythm from sudden bass changes.
-  updateTempo(bassRaw);
-
+  bassLevel = lerp(bassLevel, b, SMOOTHING);
+  midLevel = lerp(midLevel, m, SMOOTHING);
+  trebleLevel = lerp(trebleLevel, h, SMOOTHING);
+  volumeLevel = lerp(volumeLevel, v, SMOOTHING);
 }
-
-
-// ------------------------------------------------------
-// DETECT THE MUSIC TEMPO
-// ------------------------------------------------------
-
-function updateTempo(currentBass) {
-
-  // Get the current time in milliseconds.
-  let now = millis();
-
-  // Find how much the bass has increased.
-  let bassRise = currentBass - previousBass;
-
-  // Check if a strong bass hit has happened.
-  if (
-    bassRise > BEAT_RISE_THRESHOLD &&
-    currentBass > BEAT_MIN_LEVEL &&
-    now - lastBeatTime > BEAT_COOLDOWN
-  ) {
-
-    // Calculate the time between two detected hits.
-    if (lastBeatTime > 0) {
-
-      let beatInterval = now - lastBeatTime;
-
-      // Accept only reasonable beat intervals.
-      if (beatInterval >= 300 && beatInterval <= 1500) {
-
-        // Convert the beat interval into BPM.
-        let newBPM = 60000 / beatInterval;
-
-        // Smooth the estimated BPM.
-        estimatedBPM = lerp(estimatedBPM, newBPM, 0.25);
-
-        // Increase confidence after detecting more beats.
-        tempoConfidence = min(1, tempoConfidence + 0.3);
-
-      }
-    }
-
-    // Save the current beat time.
-    lastBeatTime = now;
-
-  }
-
-  // Save the current bass value for the next frame.
-  previousBass = currentBass;
-
-  // Check if the music has stopped producing clear beats.
-  if (lastBeatTime > 0 && now - lastBeatTime > 2500) {
-
-    // Slowly reduce the tempo confidence.
-    tempoConfidence = lerp(tempoConfidence, 0, 0.025);
-
-  }
-
-  // Convert BPM into a background brightness value.
-  let tempoBrightness = map(
-    estimatedBPM,
-    SLOW_BPM,
-    FAST_BPM,
-    0,
-    1,
-    true
-  );
-
-  // Reduce the brightness when tempo confidence is low.
-  let targetBackground = tempoBrightness * tempoConfidence;
-
-  // Smooth the background transition.
-  backgroundLevel = lerp(
-    backgroundLevel,
-    targetBackground,
-    BACKGROUND_SMOOTHING
-  );
-
-}
-
-
-// ------------------------------------------------------
-// DRAW THE AUDIO-REACTIVE BACKGROUND
-// ------------------------------------------------------
-
-function drawAudioBackground() {
-
-  // Create a black-to-neon-green color transition.
-  let red = 40 * backgroundLevel;
-
-  let green = 255 * backgroundLevel;
-
-  let blue = 20 * backgroundLevel;
-
-  // Draw the new background color.
-  background(red, green, blue);
-
-}
-
-// ------------------------------------------------------
-// CREATE PARTICLES
-// ------------------------------------------------------
-
-function createParticles() {
-
-  // Use a fixed random seed.
-  randomSeed(12);
-
-  // Create particles one by one.
-  for (let i = 0; i < PARTICLE_COUNT; i++) {
-
-    // Give each particle a random position on a sphere.
-    let theta = random(TWO_PI);
-
-    let phi = random(PI);
-
-    // Give each particle a different distance from the center.
-    let radius = random(35, 115);
-
-    // Give each particle a different original size.
-    let baseSize = random(1.5, 3.5);
-
-    // Give each particle a different movement phase.
-    let phase = random(TWO_PI);
-
-    // Save the particle information.
-    particles.push({
-      theta: theta,
-      phi: phi,
-      radius: radius,
-      baseSize: baseSize,
-      phase: phase
-    });
-
-  }
-
-}
-
-
-// ------------------------------------------------------
-// DRAW PARTICLES
-// ------------------------------------------------------
-
-function drawParticles() {
-
-  // Get the current time in seconds.
-  let t = millis() / 1000;
-
-  // Make all particles slightly bigger when bass is stronger.
-  let bassScale = map(bassLevel, 0, 1, 0.8, 2.6);
-
-  // Rotate the whole particle cloud slowly.
-  push();
-
-  rotateY(t * 0.15);
-  rotateX(t * 0.07);
-
-  // Draw each particle.
-  for (let p of particles) {
-
-    // Add a little movement to the particle distance.
-    let movingRadius = p.radius + sin(t + p.phase) * 5;
-
-    // Calculate the 3D particle position.
-    let x = cos(p.theta + t * 0.08) *
-            sin(p.phi) * movingRadius;
-
-    let y = cos(p.phi) * movingRadius;
-
-    let z = sin(p.theta + t * 0.08) *
-            sin(p.phi) * movingRadius;
-
-    // Calculate the current particle size.
-    let particleSize = p.baseSize * bassScale;
-
-    // Move to the particle position.
-    push();
-
-    translate(x, y, z);
-
-    // Remove the particle outline.
-    noStroke();
-
-    // Give the particle a glowing green material.
-    emissiveMaterial(120, 255, 175);
-
-    // Draw a small 3D sphere.
-    sphere(particleSize, 5, 4);
-
-    pop();
-
-  }
-
-  pop();
-
-}
-
-// ------------------------------------------------------
-// DRAW IRREGULAR WAVE RINGS
-// ------------------------------------------------------
-
-function drawWaveRings() {
-
-  // Get the current time.
-  let t = millis() / 1000;
-
-  // Make the wave movement stronger with higher treble.
-  let waveAmplitude = map(trebleLevel, 0, 1, 4, 38);
-
-  // Draw three different circular rings.
-  for (let ring = 0; ring < 3; ring++) {
-
-    // Save the current drawing settings.
-    push();
-
-    // Give each ring a different 3D rotation.
-    rotateX(0.45 + ring * 0.35);
-
-    rotateY(t * 0.12 + ring * 0.5);
-
-    rotateZ(ring * 0.65);
-
-    // Draw only the curve outline.
-    noFill();
-
-    // Use different green and cyan colors.
-    stroke(
-      80 + ring * 40,
-      255,
-      170 + ring * 25,
-      210
-    );
-
-    // Set the curve thickness.
-    strokeWeight(1.5);
-
-    // Start drawing the curved line.
-    beginShape();
-
-    // Use 140 points to create a smooth circle.
-    for (let i = 0; i < 140; i++) {
-
-      // Convert the current position into an angle.
-      let angle = TWO_PI * i / 140;
-
-      // Create the first wave movement.
-      let wave1 = sin(
-        angle * (5 + ring) + t * (1.2 + trebleLevel * 2)
-      ) * waveAmplitude;
-
-      // Create the second wave movement.
-      let wave2 = sin(
-        angle * 9 - t * 1.5 + ring
-      ) * waveAmplitude * 0.35;
-
-      // Change the radius with the two waves.
-      let radius = 135 + ring * 28 + wave1 + wave2;
-
-      // Add movement along the Z axis.
-      let z = sin(
-        angle * 4 + t * 1.5 + ring
-      ) * (5 + trebleLevel * 28);
-
-      // Calculate the 3D position of this point.
-      let x = cos(angle) * radius;
-
-      let y = sin(angle) * radius;
-
-      // Add the point to the curve.
-      vertex(x, y, z);
-
-    }
-
-    // Connect the last point to the first point.
-    endShape(CLOSE);
-
-    // Restore the drawing settings.
-    pop();
-
-  }
-
-}
-
-// ------------------------------------------------------
-// DRAW THE VOLUME-REACTIVE CUBE
-// ------------------------------------------------------
-
-function drawVolumeCube() {
-
-  // Convert the current volume into a cube size.
-  let targetSize = map(
-    volumeLevel,
-    0,
-    1,
-    CUBE_MIN_SIZE,
-    CUBE_MAX_SIZE
-  );
-
-  // Smooth the size change.
-  cubeSize = lerp(cubeSize, targetSize, 0.14);
-
-  // Get the current time.
-  let t = millis() / 1000;
-
-  // Start drawing the cube.
-  push();
-
-  // Rotate the cube around three axes.
-  rotateX(t * 0.45);
-
-  rotateY(t * 0.65);
-
-  rotateZ(t * 0.25);
-
-  // Draw the transparent cube surface.
-  noStroke();
-
-  // Use low transparency for the cube.
-  fill(70, 255, 110, 35);
-
-  // Create the cube.
-  box(cubeSize);
-
-  // Draw bright green cube edges.
-  noFill();
-
-  stroke(160, 255, 180, 220);
-
-  strokeWeight(1.5);
-
-  // Draw the cube wireframe.
-  drawCubeEdges(cubeSize * 1.01);
-
-  // Finish drawing the cube.
-  pop();
-
-}
-
-
-// ------------------------------------------------------
-// DRAW THE 12 EDGES OF THE CUBE
-// ------------------------------------------------------
-
-function drawCubeEdges(size) {
-
-  // Calculate half of the cube size.
-  let s = size / 2;
-
-  // Store the eight cube corners.
-  let corners = [
-    [-s, -s, -s],
-    [ s, -s, -s],
-    [ s,  s, -s],
-    [-s,  s, -s],
-    [-s, -s,  s],
-    [ s, -s,  s],
-    [ s,  s,  s],
-    [-s,  s,  s]
-  ];
-
-  // Store the connections between the corners.
-  let edges = [
-    [0, 1], [1, 2], [2, 3], [3, 0],
-    [4, 5], [5, 6], [6, 7], [7, 4],
-    [0, 4], [1, 5], [2, 6], [3, 7]
-  ];
-
-  // Draw each edge.
-  for (let edge of edges) {
-
-    // Get the starting corner.
-    let a = corners[edge[0]];
-
-    // Get the ending corner.
-    let b = corners[edge[1]];
-
-    // Connect the two corners with a line.
-    line(
-      a[0], a[1], a[2],
-      b[0], b[1], b[2]
-    );
-
-  }
-
-}
-
-// ------------------------------------------------------
-// CALCULATE FREQUENCY ENERGY
-// ------------------------------------------------------
 
 function getBandEnergy(spectrum, lowHz, highHz) {
-
-  // Get the highest frequency that can be analyzed.
-  let nyquist = getAudioContext().sampleRate / 2;
-
-  // Find the first array position for the selected frequency.
-  let lo = floor(
-    lowHz / nyquist * spectrum.length
-  );
-
-  // Find the last array position for the selected frequency.
-  let hi = min(
-    spectrum.length - 1,
-    ceil(highHz / nyquist * spectrum.length)
-  );
-
-  // Start with zero total energy.
+  let nyquist = getAudioContext().sampleRate / 2; // Highest measurable Hz.
+  let lo = constrain(floor(lowHz / nyquist * spectrum.length), 0, spectrum.length-1);
+  let hi = constrain(ceil(highHz / nyquist * spectrum.length), lo, spectrum.length-1);
   let sum = 0;
-
-  // Add the energy from all selected frequency bands.
-  for (let i = lo; i <= hi; i++) {
-    sum += spectrum[i];
-  }
-
-  // Calculate the average energy.
-  let avg = sum / (hi - lo + 1);
-
-  // Convert the average into decibels.
-  let db = 20 * Math.log10(avg + 0.000001);
-
-  // Convert the result into a value from 0 to 1.
-  return constrain(
-    map(db, -100, -10, 0, 1),
-    0,
-    1
-  );
-
+  for (let i = lo; i <= hi; i++) sum += spectrum[i];
+  let avg = sum / (hi - lo + 1); // Average energy in this band.
+  let db = 20 * Math.log10(avg + 0.000001); // Convert amplitude to dB.
+  return constrain(map(db, -100, -10, 0, 1), 0, 1); // Adjust dB range for sensitivity.
 }
 
+// 07 — CENTER SCREEN (back to front)
+function drawCenter(pg) {
+  pg.background(0);
+  drawTunnel(pg);
+  drawSkull(pg);
+  drawFrame(pg, CW, CH);
+}
 
-// ------------------------------------------------------
-// SHOW AUDIO VALUES ON THE SCREEN
-// ------------------------------------------------------
+// 08 — INFINITE TUNNEL (bass controls forward speed)
+function drawTunnel(pg) {
+  pg.push();
+  pg.translate(CW/2, CH/2);
+  pg.noFill();
+  pg.strokeWeight(0.85); // Thin white wireframe.
+  let outer = sqrt(CW*CW + CH*CH) / 2;
+  for (let i = 0; i < TUNNEL_SPOKES; i++) {
+    let a = TWO_PI * i / TUNNEL_SPOKES;
+    pg.stroke(255, 65);
+    pg.line(cos(a)*8, sin(a)*8, cos(a)*outer, sin(a)*outer);
+  }
+  for (let i = 0; i < TUNNEL_RINGS; i++) {
+    let z = (i / TUNNEL_RINGS + tunnelPhase) % 1;
+    let radius = 8 * pow(outer / 8, z); // Exponential spacing creates depth.
+    let fade = sin(PI * z); // Fade in/out at the ends; no abrupt flash.
+    pg.stroke(255, 25 + 105 * fade);
+    pg.circle(0, 0, radius * 2);
+  }
+  pg.pop();
+}
 
-function drawDebugInfo() {
+// 09 — ASCII SKULL (treble controls opacity)
+function drawSkull(pg) {
+  let step = min(CW * 0.57 / SKULL_COLS, CH * 0.86 / SKULL_ROWS);
+  let alpha = lerp(SKULL_MIN_ALPHA, SKULL_MAX_ALPHA, trebleLevel);
+  pg.push();
+  pg.textFont('monospace');
+  pg.textAlign(CENTER, CENTER);
+  pg.textSize(step * 1.05); // Digit size relative to each grid cell.
+  pg.noStroke();
+  pg.fill(57, 255, 20, alpha); // Neon green; alpha is the fourth value.
+  for (let row = 0; row < SKULL_ROWS; row++) {
+    for (let col = 0; col < SKULL_COLS; col++) {
+      let x = map(col, 0, SKULL_COLS-1, -1, 1);
+      let y = map(row, 0, SKULL_ROWS-1, -1, 1);
+      if (!insideSkull(x,y)) continue;
+      // Stable pseudo-random digits; change slowly rather than every frame.
+      let digit = (floor(noise(col*0.71, row*0.81, floor(millis()/650)*0.63)*100) % 2);
+      pg.text(digit, CW/2 + (col-(SKULL_COLS-1)/2)*step,
+                     CH/2 + (row-(SKULL_ROWS-1)/2)*step);
+    }
+  }
+  pg.pop();
+}
 
-  // Save the current drawing settings.
-  push();
+function insideSkull(x, y) {
+  // Build a skull from ellipses and cut out the eyes, nose and teeth.
+  let head = x*x/0.91 + pow((y+0.22)/0.76, 2) < 1;
+  let jaw = abs(x) < 0.55 && y > 0.13 && y < 0.88;
+  let leftEye = pow((x+0.38)/0.25,2) + pow((y+0.05)/0.22,2) < 1;
+  let rightEye = pow((x-0.38)/0.25,2) + pow((y+0.05)/0.22,2) < 1;
+  let nose = y > 0.12 && y < 0.40 && abs(x) < 0.05 + (y-0.12)*0.33;
+  let mouth = y > 0.59 && y < 0.70 && abs(x) < 0.49;
+  let teeth = y >= 0.48 && y < 0.87 && abs(x) < 0.49 && abs(sin(x*20)) < 0.25;
+  return (head || jaw) && !(leftEye || rightEye || nose || mouth || teeth);
+}
 
-  // Reset the 3D transformations for the text.
-  resetMatrix();
+// 10 — NYU MASK (draw once; used only to sample letter shape)
+function createNYUMask() {
+  nyuMask = createGraphics(SW, SH);
+  nyuMask.pixelDensity(1);
+  nyuMask.background(0);
+  nyuMask.fill(255);
+  nyuMask.noStroke();
+  nyuMask.textFont('sans-serif');
+  nyuMask.textStyle(BOLD);
+  nyuMask.textSize(SH * 0.77);
+  let scaleX = min(1, SW * 0.91 / nyuMask.textWidth('NYU'));
+  nyuMask.translate(SW/2, SH/2);
+  nyuMask.scale(scaleX, 1);
+  nyuMask.textAlign(CENTER, CENTER);
+  nyuMask.text('NYU', 0, 0);
+  nyuMask.loadPixels(); // Save pixel brightness for fast lookup.
+}
 
-  // Move the text to the upper-left corner.
-  translate(-width / 2 + 14, -height / 2 + 14, 0);
+function drawLeft(pg) { drawNYU(pg, 0); }
+function drawRight(pg) { drawNYU(pg, PI); } // Same pattern, opposite phase.
 
-  // Use white text.
-  fill(255);
+// 11 — MOIRE-STYLE TYPOGRAPHY (mid controls wave and thickness)
+function drawNYU(pg, offset) {
+  pg.background(0);
+  pg.push();
+  pg.noStroke();
+  let phase = stripePhase + offset;
+  let wave = 1 + STRIPE_WAVE * midLevel;
+  for (let x = STRIPE_GAP; x < SW - STRIPE_GAP; x += STRIPE_GAP) {
+    // Second wave creates interference-like bands across the stripes.
+    let envelope = 0.5 + 0.5 * sin(x*0.11 + phase);
+    for (let y = 4; y < SH-4; y += 3) {
+      let i = 4 * (y * SW + x); // Index of this pixel in the RGBA array.
+      let letter = nyuMask.pixels[i] / 255; // White = inside NYU.
+      let shift = sin(y*0.045 + x*0.085 + phase) * wave;
+      let pulse = 0.5 + 0.5 * sin(y*0.075 - phase + x*0.055);
+      let thick = 0.6 + letter * (1.7 + 3.0*midLevel) * (0.45 + 0.55*pulse);
+      let light = 35 + letter * (120 + 70*midLevel) * (0.6 + 0.4*envelope);
+      pg.fill(57, 255, 20, light); // Change RGB here for red or white stripes.
+      pg.rect(x + shift - thick/2, y, thick, 3.2);
+    }
+  }
+  pg.pop();
+  drawFrame(pg, SW, SH);
+}
 
-  // Remove the text outline.
-  noStroke();
+// 12 — ARCHITECTURAL LINES (volume controls border brightness and width)
+function drawFrame(pg, w, h) {
+  pg.push();
+  pg.noFill();
+  let weight = lerp(1, 3, volumeLevel); // Border stays thin even at full volume.
+  pg.strokeWeight(weight);
+  pg.stroke(57, 255, 20, lerp(90, 230, volumeLevel));
+  pg.rect(3, 3, w-6, h-6);
+  pg.stroke(255, lerp(45, 155, volumeLevel));
+  pg.strokeWeight(1);
+  pg.rect(7, 7, w-14, h-14); // Second, white inner outline.
+  pg.pop();
+}
 
-  // Set the text size.
-  textSize(12);
+// 13 — CONTROLS
+function createControls() {
+  panel = createDiv().id('controls');
+  function button(label, action) { createButton(label).parent(panel).mousePressed(action); }
+  button('PLAY', async () => {
+    if (!ready) return;
+    try {
+      await getAudioContext().resume(); // Browser requires a user click.
+      if (!song.isPlaying()) song.play();
+      statusText.html('Playing');
+    } catch (error) { statusText.html('Playback error: ' + error.message); }
+  });
+  button('PAUSE', () => { if (ready) song.pause(); });
+  button('STOP', () => { if (ready) song.stop(); });
+  button('CALIBRATE', () => { blackout = false; pMapper.toggleCalibration(); });
+  button('SAVE MAP', () => pMapper.save('map.json'));
+  button('PHOTO', togglePhoto);
+  button('BLACKOUT', toggleBlackout);
+  button('FULLSCREEN', () => fullscreen(!fullscreen()));
+  manual = createCheckbox('MANUAL TEST', false).parent(panel);
+  function slider(label) {
+    let row = createDiv(label + ' ').parent(panel);
+    return createSlider(0, 100, 50, 1).parent(row);
+  }
+  bassSlider = slider('BASS');
+  midSlider = slider('MID');
+  highSlider = slider('HIGH');
+  statusText = createDiv('Loading music…').parent(panel);
+  meterText = createDiv('').parent(panel);
+  createDiv('C calibrate · S save · P photo · H panel · F fullscreen · B blackout').parent(panel);
+}
 
-  // Align the text to the left.
-  textAlign(LEFT, TOP);
+function toggleBlackout() {
+  blackout = !blackout;
+  if (blackout) pMapper.stopCalibration(); // Hide calibration lines too.
+}
 
-  // Display the current bass energy.
-  text("BASS: " + bassLevel.toFixed(2), 0, 0);
-
-  // Display the current treble energy.
-  text("TREBLE: " + trebleLevel.toFixed(2), 0, 18);
-
-  // Display the current overall volume.
-  text("VOLUME: " + volumeLevel.toFixed(2), 0, 36);
-
-  // Display the estimated music tempo.
-  text("BPM: " + Math.round(estimatedBPM), 0, 54);
-
-  // Display the current background brightness.
-  text("BACKGROUND: " + backgroundLevel.toFixed(2), 0, 72);
-
-  // Restore the drawing settings.
-  pop();
-
+function keyPressed() {
+  if (key.toLowerCase() === 'c') { blackout = false; pMapper.toggleCalibration(); }
+  if (key.toLowerCase() === 's') pMapper.save('map.json');
+  if (key.toLowerCase() === 'p') togglePhoto();
+  if (key.toLowerCase() === 'h') {
+    let el = panel.elt;
+    el.style.display = el.style.display === 'none' ? '' : 'none';
+  }
+  if (key.toLowerCase() === 'f') fullscreen(!fullscreen());
+  if (key.toLowerCase() === 'b') toggleBlackout();
 }
