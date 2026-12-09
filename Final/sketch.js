@@ -10,14 +10,28 @@ let manual, bassSlider, midSlider, highSlider, status;
 let panel;
 let showPhoto = false;
 let musicReady = false;
+// Horizontal movement of layer 1.
+let moireDrift = 0;
 
 const W = 1200, H = 800;
 const SW = 320, SH = 220; // Side artwork size.
 const CW = 440, CH = 260; // Center artwork size.
 const RINGS = 10;         // Number of tunnel circles.
 const SPOKES = 60;        // Number of radial lines.
-const GAP = 3;            // Smaller gap = denser NYU stripes.
-const WAVE = 6;           // Maximum stripe movement in pixels.
+// Distance between lines in layer 1.
+const GAP = 4;
+// Distance between lines in layer 2.
+// The small difference creates moire patterns.
+const GAP2 = 6;
+// Extra wave amplitude at full mid energy.
+const WAVE = 4;
+// Constant horizontal speed of layer 1.
+const DRIFT_SPEED = 0.16;
+// Base wave speed of layer 2.
+const WAVE_SPEED = 0.038;
+
+// Extra wave speed controlled by mid.
+const MID_SPEED = 0.012;
 const SMOOTH = 0.2;      // Smaller = smoother audio response.
 const MIN_ALPHA = 20;    // Skull opacity when treble is zero.
 const SONG_FILE = 'club.mp3';
@@ -90,8 +104,13 @@ function draw() {
   // Base speed + bass-reactive speed.
   tunnelTime = (tunnelTime + 0.003 + bass * 0.035) % 1;
 
-  // Base speed + mid-reactive speed.
-  waveTime = (waveTime + 0.02 + mid * 0.10) % TWO_PI;
+  // Layer 1 moves at a constant speed.
+  moireDrift = (moireDrift + DRIFT_SPEED) % GAP;
+
+  // Layer 2 moves according to mid frequency.
+  waveTime = (
+    waveTime + WAVE_SPEED + mid * MID_SPEED
+  ) % TWO_PI;
 
   if (showPhoto && referencePhoto) {
     push();
@@ -218,23 +237,90 @@ function drawLeft(pg) {
 function drawRight(pg) {
   drawNYU(pg, PI); // Opposite wave phase.
 }
+
 function drawNYU(pg, offset) {
+
   pg.background(0);
   pg.noStroke();
-  for (let x = GAP; x < SW - GAP; x += GAP) {
-    for (let y = 4; y < SH - 4; y += 4) {
-      let i = 4 * (y * SW + x); // RGBA pixel index.
-      let letter = nyuMask.pixels[i] / 255; // 0 outside, 1 inside NYU.
-      let wave = sin(y * 0.05 + x * 0.08 + waveTime + offset);
-      let shift = wave * (1 + mid * WAVE);
-      let thick = 0.6 + letter * (2 + mid * 3) * (0.7 + 0.3 * wave);
-      let light = 35 + letter * (120 + mid * 70);
+
+  // LAYER 1：MOVING STRAIGHT LINES
+  for (let x = -GAP; x < SW + GAP; x += GAP) {
+
+    // Move all lines horizontally.
+    let movingX = x + moireDrift;
+
+    // Keep the pixel index inside the canvas.
+    let sampleX = constrain(floor(movingX), 0, SW - 1);
+
+    for (let y = 0; y < SH; y += 4) {
+
+      // Read the NYU mask.
+      let i = 4 * (y * SW + sampleX);
+      let letter = nyuMask.pixels[i] / 255;
+
+      // Thicker lines inside the letters.
+      let thick = 0.55 + letter * 1.05;
+
+      // Line opacity.
+      let light = 22 + letter * 70;
+
       pg.fill(57, 255, 20, light);
-      pg.rect(x + shift - thick / 2, y, thick, 4.1);
+
+      pg.rect(
+        movingX - thick / 2,
+        y,
+        thick,
+        4.05
+      );
     }
   }
+  // LAYER 2：AUDIO REACTIVE WAVES
+  for (
+    let x = -GAP2 * 2;
+    x < SW + GAP2 * 2;
+    x += GAP2
+  ) {
+
+    for (let y = 0; y < SH; y += 4) {
+
+      // 0.045 controls vertical wavelength.
+      // 0.025 controls phase between lines.
+      let wave = sin(
+        y * 0.045 +
+        x * 0.025 +
+        waveTime +
+        offset
+      );
+
+      // Mid controls wave amplitude.
+      let movingX = x + wave * (1 + mid * WAVE);
+
+      // Read the mask at the new position.
+      let sampleX = constrain(floor(movingX), 0, SW - 1);
+      let i = 4 * (y * SW + sampleX);
+      let letter = nyuMask.pixels[i] / 255;
+
+      // Mid controls the line thickness.
+      let thick = 0.8 + letter * (0.9 + mid * 0.9);
+
+      // Keep the brightness moderate.
+      let light = 45 + letter * 90;
+
+      pg.fill(57, 255, 20, light);
+
+      pg.rect(
+        movingX - thick / 2,
+        y,
+        thick,
+        4.05
+      );
+    }
+  }
+
+  // Draw the original architectural border.
   drawFrame(pg, SW, SH);
 }
+
 
 // ARCHITECTURAL LINES — overall volume controls the frame.
 function drawFrame(pg, w, h) {
