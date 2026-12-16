@@ -1,6 +1,8 @@
 <img width="2276" height="1280" alt="5a4e78d806614548f9d9a028f5693e2c" src="https://github.com/user-attachments/assets/2192adf6-100e-47c3-b312-e2c6b6d6690d" />
 <img width="1280" height="1707" alt="5d45e12757f73f69ff614551d83cad6b" src="https://github.com/user-attachments/assets/62246e2f-cead-4dfd-ad88-3d0698655e26" />
 <img width="1280" height="1707" alt="11218fc8e1afaaf5126c0f8ea83ff4ea" src="https://github.com/user-attachments/assets/2109ae5c-77b1-48e1-b02c-8f7fd012a899" />
+
+
 # Final Project — Audio-Reactive VJ & Projection Mapping
 
 ## What did I make?
@@ -51,7 +53,7 @@ https://github.com/user-attachments/assets/3590fce5-b44e-4e69-9052-48a4e765fa40
 https://github.com/user-attachments/assets/99678f4b-68df-4835-bb34-ede95d1ddf81
 
 
-
+https://github.com/user-attachments/assets/972cb462-fb7d-4932-9aed-3ff434403784
 
 
 https://github.com/user-attachments/assets/15f454cb-9fc3-49ff-aabf-c5608470e4d5
