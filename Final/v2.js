@@ -1,4 +1,5 @@
-// FINAL — VJ  Projection
+// FINAL — VJ / Simple Sweep + Color Scan
+// Based on the student's edited sketch.
 let pMapper, leftMap, centerMap, rightMap;
 let song, fft, highFFT, amp, referencePhoto, nyuMask;
 let bass = 0, mid = 0, volume = 0;
@@ -8,7 +9,8 @@ let fastHigh = 0, lastHigh = 0;
 let bassRise = 0, highRise = 0; // Actual changes used by the triggers.
 let sweepX = 0, sweepOn = false, lastSweep = -10000;
 let sweepFade = 0, moireTime = 0;
-let highArmed = false; // Wait for a real audio frame before detecting a hit.
+let highArmed = false; // Ignore the first audio frame.
+let colorScanTime = -1, lastColorScan = -10000;
 let vjEye;
 let leftCrawlers = [], centerCrawlers = [], rightCrawlers = [];
 let eyeBPM = 110, lastTempoBeat = -1, beatIntervals = [];
@@ -20,8 +22,8 @@ const SW = 320, SH = 220; // Side artwork size.
 const CW = 440, CH = 260; // Center artwork size.
 const GAP = 8;            // Layer 1 spacing in pixels.
 const GAP2 = 5;         // Layer 2 spacing; small difference creates broad bands.
-// ---- MOIRE: only sudden, strong high sounds start a sweep ----
-const HIGH_HIT_THRESHOLD = 0.3; // Minimum sudden increase (0–1).
+// ---- MOIRE: compare the current high energy with the last frame ----
+const HIGH_HIT_THRESHOLD = 0.22; // Minimum sudden increase (0–1).
 const SWEEP_SPEED = 10; // Pixels per frame at 30 FPS (300 px/sec).
 const SWEEP_WIDTH = 125; // Half-width of the moving wave.
 const SWEEP_AMPLITUDE = 36; // How far the lines bend.
@@ -30,9 +32,9 @@ const BASE_WAVE = 5.5; // Small, static bend in the front layer.
 const SMOOTH = 0.22; // Bass, mid and volume smoothing.
 const MIN_ALPHA = 115; // Eye opacity when mid is zero.
 const MID_HIGH = 1800;
-const HIGH_SPLIT1 = 8000; // Sharp sound detection starts here (Hz).
-const HIGH_MAX = 18000;
-const HIGH_FFT_SMOOTH = 0.35;
+const HIGH_LOW = 1800; // Start of the high band (Hz).
+const HIGH_MAX = 8000; // End of the high band (Hz).
+const HIGH_FFT_SMOOTH = 0.3; // 0 = no FFT smoothing.
 
 // ---- MATRIX: layout and perspective ----
 const MATRIX_COLS = 7; // More columns = smaller groups across the screen.
@@ -85,6 +87,13 @@ const CRAWLER_MAX_LEN = 105;   // Longest segment in pixels.
 const CRAWLER_MIN_SPEED = 10; // Slowest speed in pixels/second.
 const CRAWLER_MAX_SPEED = 250; // Fastest speed in pixels/second.
 
+// ---- COLOR SCAN: a gentle local color band on the matrix ----
+const SCAN_RISE = 0.10; // Bass rise needed to start the scan.
+const SCAN_DURATION = 2.5; // Seconds to cross the matrix.
+const SCAN_COOLDOWN = 6000; // Minimum time between scans (ms).
+const SCAN_WIDTH = 65; // Half-width of the color band (px).
+const SCAN_MIX = 0.95; // Maximum yellow mixed into purple-blue.
+
 // ---- CONSOLE DEBUG ----
 const LOG_AUDIO = true; // false = silent console during a show.
 const LOG_INTERVAL = 700; // Milliseconds between audio logs.
@@ -136,7 +145,11 @@ class MatrixCell {
     pg.rectMode(CENTER);
     pg.noFill();
     pg.strokeWeight(MATRIX_LINE_WEIGHT);
-    vjStroke(pg, BLUE, 45);
+    let mix = vjScanAmount(this.x);
+    let rgb = [lerp(BLUE[0], YELLOW[0], mix),
+      lerp(BLUE[1], YELLOW[1], mix),
+      lerp(BLUE[2], YELLOW[2], mix)];
+    vjStroke(pg, rgb, 45);
     for (let sx = -1; sx <= 1; sx += 2) {
       for (let sy = -1; sy <= 1; sy += 2) {
         pg.line(sx * this.size / 2, sy * this.size / 2,
@@ -154,7 +167,7 @@ class MatrixCell {
       let fadeIn = constrain(z / 0.12, 0, 1);
       let fadeOut = constrain((1 - z) / 0.12, 0, 1);
       let alpha = map(z, 0, 1, 28, MATRIX_ALPHA) * min(fadeIn, fadeOut);
-      vjStroke(pg, BLUE, alpha);
+      vjStroke(pg, rgb, alpha);
       pg.rect(x, y, s, s);
     }
     pg.pop();
@@ -197,7 +210,10 @@ function updateMatrix() {
     let strength = map(bassRise, BASS_HIT_THRESHOLD, 0.20, 0.5, 1, true);
     popRandomCell(strength);
     lastPop = millis();
-    if (vjMusicActive()) vjRecordBeat(lastPop);
+    if (vjMusicActive()) {
+      vjRecordBeat(lastPop);
+      if (bassRise > SCAN_RISE) vjStartScan();
+    }
   }
   for (let cell of cells) cell.update(dt);
 }
@@ -370,7 +386,29 @@ function drawVJCrawlers(pg, list) {
   for (let crawler of list) crawler.display(pg);
 }
 
-// 6. CONSOLE DEBUG — frequency peaks are not musical notes.
+// 6. COLOR SCAN — move a soft color band from left to right.
+function vjStartScan() {
+  if (colorScanTime >= 0 || millis() - lastColorScan < SCAN_COOLDOWN) return;
+  colorScanTime = 0;
+  lastColorScan = millis();
+  if (LOG_AUDIO) console.log('[VJ] SCAN');
+}
+
+function vjUpdateScan() {
+  if (colorScanTime < 0) return;
+  colorScanTime = (millis() - lastColorScan) / 1000;
+  if (colorScanTime >= SCAN_DURATION) colorScanTime = -1;
+}
+
+function vjScanAmount(x) {
+  if (colorScanTime < 0) return 0;
+  let center = map(colorScanTime, 0, SCAN_DURATION, -SCAN_WIDTH, CW + SCAN_WIDTH);
+  let d = abs(x - center);
+  if (d >= SCAN_WIDTH) return 0;
+  return (1 + cos(PI * d / SCAN_WIDTH)) / 2 * SCAN_MIX;
+}
+
+// CONSOLE DEBUG — frequency peaks are not musical notes.
 function vjPeakHz(spectrum, lowHz, highHz) {
   if (!spectrum.length) return null;
   let binHz = getAudioContext().sampleRate / (2 * spectrum.length);
@@ -389,8 +427,8 @@ function vjPeakHz(spectrum, lowHz, highHz) {
 function logAudio() {
   if (!LOG_AUDIO || !vjMusicActive() || millis() - lastAudioLog < LOG_INTERVAL) return;
   lastAudioLog = millis();
-  let peak = vjPeakHz(latestSpectrum, 35, HIGH_MAX);
-  let high = vjPeakHz(latestSpectrum, HIGH_SPLIT1, HIGH_MAX);
+  let peak = vjPeakHz(latestSpectrum, 35, 18000);
+  let high = vjPeakHz(latestSpectrum, HIGH_LOW, HIGH_MAX);
   console.log('[VJ] PEAK: ' + (peak === null ? '--' : peak + ' Hz') +
     ' | HIGH PEAK: ' + (high === null ? '--' : high + ' Hz') +
     ' | LOW: ' + bass.toFixed(2) + ' MID: ' + mid.toFixed(2) +
@@ -436,6 +474,9 @@ async function loadAssets() {
     highFFT = new p5.FFT(512);
     if (highFFT.analyzer && typeof highFFT.analyzer.smoothing === 'number') {
       highFFT.analyzer.smoothing = HIGH_FFT_SMOOTH;
+      if (LOG_AUDIO) console.log('[VJ] FFT smoothing: ' + highFFT.analyzer.smoothing);
+    } else if (LOG_AUDIO) {
+      console.warn('[VJ] FFT smoothing property unavailable in this library.');
     }
     song.connect(highFFT);
     musicReady = true;
@@ -453,6 +494,7 @@ function draw() {
   updateAudio();
   updateMatrix();
   updateMoire();
+  vjUpdateScan();
   let dt = constrain(deltaTime / 1000, 0, 0.05);
   vjUpdateTempo();
   vjEye.update(dt, eyeBPM);
@@ -509,10 +551,10 @@ function getBandEnergy(spectrum, lowHz, highHz) {
   return constrain(map(db, -100, -10, 0, 1), 0, 1);
 }
 
-// Only the selected high band (10–18 kHz) can trigger the wave.
+// Measure the selected high band, on the same 0–1 scale as before.
 // The internal dB conversion normalizes energy; no dB controls are needed.
 function getHighEnergy(spectrum) {
-  let db = getHighBandDB(spectrum, HIGH_SPLIT1, HIGH_MAX);
+  let db = getHighBandDB(spectrum, HIGH_LOW, HIGH_MAX);
   return constrain(map(db, -80, -20, 0, 1), 0, 1);
 }
 
@@ -662,6 +704,7 @@ function createControls() {
   createButton('TEST SWEEP').parent(panel).mousePressed(startSweep);
   createButton('TEST POP').parent(panel).mousePressed(() => popRandomCell(1));
   createButton('TEST BLINK').parent(panel).mousePressed(() => vjEye.startBlink());
+  createButton('TEST SCAN').parent(panel).mousePressed(vjStartScan);
   status = createDiv('Loading music...').parent(panel);
   createDiv('F: fullscreen / H: hide controls / Esc: exit fullscreen').parent(panel);
 }
@@ -675,6 +718,7 @@ function vjResetAudioHistory() {
   highArmed = false;
   latestSpectrum = [];
   lastAudioLog = -10000;
+  colorScanTime = -1;
 }
 
 async function playMusic() {
