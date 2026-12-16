@@ -1,8 +1,10 @@
-// FINAL — VJ / Simple Sweep + Color Scan
+// FINAL — VJ / Spectral Motion Moire + Pupil
 // Based on the student's edited sketch.
 let pMapper, leftMap, centerMap, rightMap;
 let song, fft, highFFT, amp, referencePhoto, nyuMask;
 let bass = 0, mid = 0, volume = 0;
+let rawVolume = 0, soundMotion = 0;
+let previousShape = []; // Last normalized spectrum.
 let cells = [];
 let fastBass = 0, lastBass = 0, lastPop = -10000;
 let fastHigh = 0, lastHigh = 0;
@@ -27,14 +29,17 @@ const HIGH_HIT_THRESHOLD = 0.22; // Minimum sudden increase (0–1).
 const SWEEP_SPEED = 10; // Pixels per frame at 30 FPS (300 px/sec).
 const SWEEP_WIDTH = 125; // Half-width of the moving wave.
 const SWEEP_AMPLITUDE = 36; // How far the lines bend.
-const IDLE_MOTION = 8.5; // Back layer: rightward speed in px/sec and gentle bend (0 = still).
+const IDLE_MOTION = 8.5; // Back layer: rightward speed and base bend.
+const MOTION_BEND = 16; // Extra bend when the sound changes (pixels).
+const VOLUME_REFERENCE = 0.9; // Loudness reference, tune using RAW VOL.
+const MOTION_LOW = 0.13, MOTION_HIGH = 0.37; // Spectral change range.
 const BASE_WAVE = 5.5; // Small, static bend in the front layer.
 const SMOOTH = 0.22; // Bass, mid and volume smoothing.
 const MIN_ALPHA = 115; // Eye opacity when mid is zero.
 const MID_HIGH = 1800;
 const HIGH_LOW = 1800; // Start of the high band (Hz).
 const HIGH_MAX = 8000; // End of the high band (Hz).
-const HIGH_FFT_SMOOTH = 0.3; // 0 = no FFT smoothing.
+const HIGH_FFT_SMOOTH = 0.35; // 0 = no FFT smoothing.
 
 // ---- MATRIX: layout and perspective ----
 const MATRIX_COLS = 7; // More columns = smaller groups across the screen.
@@ -69,7 +74,8 @@ const EYE_STEP = 10;           // Distance between ASCII characters.
 const EYE_HALF_WIDTH = 130;   // Half of the eye width in pixels.
 const EYE_HALF_HEIGHT = 50;   // Height of the open eyelid above center.
 const IRIS_RADIUS = 44;       // Iris radius in pixels.
-const PUPIL_RADIUS = 17;      // Dark pupil radius.
+const PUPIL_RADIUS = 8;       // Smallest dark pupil radius.
+const PUPIL_GROWTH = 26;      // Extra pupil radius when the sound changes.
 const GAZE_DISTANCE = 42;     // Maximum left/right pupil travel.
 const GAZE_BEATS = 8;         // Beats in one complete left-right cycle.
 const BLINK_MIN = 3;          // Minimum time between blinks (seconds).
@@ -267,6 +273,8 @@ class AsciiEye {
     pg.textSize(EYE_STEP + 0.7);
     pg.noStroke();
     let alpha = map(mid, 0, 1, MIN_ALPHA, 255);
+    // Only the dark pupil grows when the spectrum changes.
+    let pupilRadius = PUPIL_RADIUS + soundMotion * PUPIL_GROWTH;
     for (let x = -EYE_HALF_WIDTH; x <= EYE_HALF_WIDTH; x += EYE_STEP) {
       let u = x / EYE_HALF_WIDTH;
       let lid = EYE_HALF_HEIGHT * pow(max(0, 1 - u * u), 1.05) * this.open;
@@ -278,7 +286,7 @@ class AsciiEye {
         let opacity = alpha;
         if (abs(abs(y) - lid) <= EYE_STEP / 2) {
           ch = y < 0 ? '#' : '+';
-        } else if (r < PUPIL_RADIUS) {
+        } else if (r < pupilRadius) {
           if (dist(x, y, this.look - 8, -8) < 6) ch = '*';
         } else if (r < IRIS_RADIUS) {
           let a = atan2(y, x - this.look);
@@ -433,6 +441,8 @@ function logAudio() {
     ' | HIGH PEAK: ' + (high === null ? '--' : high + ' Hz') +
     ' | LOW: ' + bass.toFixed(2) + ' MID: ' + mid.toFixed(2) +
     ' HIGH: ' + fastHigh.toFixed(2) +
+    ' | RAW VOL: ' + rawVolume.toFixed(3) + ' VOL: ' + volume.toFixed(2) +
+    ' | MOTION: ' + soundMotion.toFixed(2) +
     ' | LOW RISE: ' + bassRise.toFixed(3) + '/' + BASS_HIT_THRESHOLD +
     ' | HIGH RISE: ' + highRise.toFixed(3) + '/' + HIGH_HIT_THRESHOLD);
 }
@@ -519,7 +529,8 @@ function vjMusicActive() {
 }
 
 function updateAudio() {
-  let b = 0, m = 0, h = 0, v = 0, bFast = 0;
+  let b = 0, m = 0, h = 0, v = 0, bFast = 0, motion = 0;
+  rawVolume = 0;
   if (vjMusicActive()) {
     let spectrum = fft.analyze();
     b = getBandEnergy(spectrum, 35, 180);
@@ -528,13 +539,47 @@ function updateAudio() {
     latestSpectrum = fastSpectrum;
     bFast = getBandEnergy(fastSpectrum, 35, 180);
     h = getHighEnergy(fastSpectrum);
-    v = constrain(amp.getLevel() / 0.18, 0, 1);
+    rawVolume = amp.getLevel();
+    v = constrain(rawVolume / VOLUME_REFERENCE, 0, 1);
+    motion = vjSpectralMotion(fastSpectrum);
+  } else {
+    previousShape = [];
   }
   bass = lerp(bass, b, SMOOTH);
   fastBass = lerp(fastBass, bFast, BASS_FAST_SMOOTH);
   mid = lerp(mid, m, SMOOTH);
   fastHigh = h; // Use the latest high value without extra smoothing.
   volume = lerp(volume, v, SMOOTH);
+  soundMotion = lerp(soundMotion, motion, 0.4);
+}
+
+// Compare the shape of this spectrum with the last one.
+// Normalize first so overall loudness alone does not drive the result.
+function vjSpectralMotion(spectrum) {
+  let binHz = getAudioContext().sampleRate / (2 * spectrum.length);
+  let shape = [], sum = 0;
+  for (let i = ceil(180 / binHz); i <= min(spectrum.length - 1, floor(8000 / binHz)); i++) {
+    let value = sqrt(max(0, spectrum[i]));
+    shape.push(value);
+    sum += value * value;
+  }
+  if (sum <= 0.00000001) {
+    previousShape = [];
+    return 0;
+  }
+  let norm = sqrt(sum);
+  let difference = 0;
+  for (let i = 0; i < shape.length; i++) {
+    shape[i] /= norm;
+    if (previousShape.length === shape.length) {
+      let change = shape[i] - previousShape[i];
+      difference += change * change;
+    }
+  }
+  let ready = previousShape.length === shape.length;
+  previousShape = shape;
+  if (!ready) return 0;
+  return constrain(map(sqrt(difference), MOTION_LOW, MOTION_HIGH, 0, 1), 0, 1);
 }
 
 function getBandEnergy(spectrum, lowHz, highHz) {
@@ -643,11 +688,13 @@ function drawNYU(pg, offset) {
   pg.noStroke();
   // Layer 1: gently bent stripes slide from left to right.
   let drift = (moireTime * IDLE_MOTION) % GAP;
-  let backMargin = GAP + IDLE_MOTION * 2;
+  // Spectral change bends the lines, without changing horizontal speed.
+  let bendAmount = IDLE_MOTION * 0.5 + soundMotion * MOTION_BEND;
+  let backMargin = GAP + bendAmount + 3;
   for (let x = -ceil(backMargin / GAP) * GAP; x < SW + backMargin; x += GAP) {
     for (let y = 0; y < SH; y += 4) {
       let bend = sin(y * 0.045 + offset);
-      let movingX = x + drift + bend * IDLE_MOTION * 0.5;
+      let movingX = x + drift + bend * bendAmount;
       let sampleX = constrain(floor(movingX), 0, SW - 1);
       let i = 4 * (y * SW + sampleX); // RGBA pixel index.
       let letter = nyuMask.pixels[i] / 255; // 0 outside, 1 inside.
@@ -716,6 +763,9 @@ function vjResetAudioHistory() {
   lastHigh = fastHigh = 0;
   bassRise = highRise = 0;
   highArmed = false;
+  rawVolume = 0;
+  soundMotion = 0;
+  previousShape = [];
   latestSpectrum = [];
   lastAudioLog = -10000;
   colorScanTime = -1;
