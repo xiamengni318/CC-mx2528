@@ -1,21 +1,24 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>FINAL_V1</title>
-    <script src="https://cdn.jsdelivr.net/npm/p5@2.3.4/lib/p5.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/gh/jdeboi/p5.mapper@main/dist/p5.mapper.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/p5.sound@0.4.2/dist/p5.sound.min.js"></script>
-
-
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:,">
+  <title>NYU VJ — Fullscreen</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@2.3.4/lib/p5.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/jdeboi/p5.mapper@main/dist/p5.mapper.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/p5.sound@0.4.2/dist/p5.sound.min.js"></script>
+  <style>
+    html,body { width:100%; height:100%; margin:0; background:#000; color:#ddd; overflow:hidden; font:12px monospace; }
+    html:fullscreen { background:#000; }
+    #vjCanvas { display:block; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:min(100vw,150vh)!important; height:auto!important; }
+    #controls { position:fixed; top:12px; left:12px; z-index:10; background:#151515e8; padding:10px; max-width:480px; max-height:85vh; overflow:auto; }
+    #controls button { background:#222; color:#ddd; border:1px solid #555; padding:5px 8px; margin:2px; cursor:pointer; font:inherit; }
+    #controls div { margin-top:4px; }
+  </style>
 </head>
-
 <body>
-
-    <!-- Load our main sketch. -->
-    <script src="v2.js"></script>
-
+  <script src="v2.js"></script>
 </body>
 </html>
+
